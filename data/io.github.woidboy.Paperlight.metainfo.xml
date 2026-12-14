@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: CC0-1.0 -->
+<component type="desktop-application">
+  <id>io.github.woidboy.Paperlight</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Paperlight</name>
+  <summary>Scan documents to PDF with your camera</summary>
+  <description>
+    <p>
+      Paperlight turns your phone or laptop camera into a document scanner.
+      Point it at a page and it finds the edges, straightens the page and
+      cleans it up into a crisp, readable scan.
+    </p>
+    <ul>
+      <li>Automatic page detection with a live outline</li>
+      <li>Perspective correction</li>
+      <li>Automatic enhancement: even lighting, white paper, sharp text</li>
+      <li>Multi-page PDF export</li>
+      <li>Everything is processed on your device</li>
+    </ul>
+    <p>Inspired by FairScan for Android.</p>
+  </description>
+  <developer id="io.github.woidboy">
+    <name>woidboy</name>
+  </developer>
+  <launchable type="desktop-id">io.github.woidboy.Paperlight.desktop</launchable>
+  <url type="homepage">https://github.com/woidboy/paperlight</url>
+  <url type="bugtracker">https://github.com/woidboy/paperlight/issues</url>
+  <url type="vcs-browser">https://github.com/woidboy/paperlight</url>
+  <content_rating type="oars-1.1"/>
+  <requires>
+    <display_length compare="ge">320</display_length>
+  </requires>
+  <recommends>
+    <internet>offline-only</internet>
+  </recommends>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+    <control>touch</control>
+  </supports>
+  <branding>
+    <color type="primary" scheme_preference="light">#a8d4ff</color>
+    <color type="primary" scheme_preference="dark">#1c4a7a</color>
+  </branding>
+  <releases>
+    <release version="0.1.0" date="2026-12-12">
+      <description>
+        <p>First release.</p>
+      </description>
+    </release>
+  </releases>
+</component>

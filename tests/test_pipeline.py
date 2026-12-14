@@ -1,0 +1,90 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Run with: python3 -m pytest tests  (or python3 tests/test_pipeline.py)"""
+import os, sys
+import cv2
+import numpy as np
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
+from paperlight import detect, process, pdf
+
+
+def synthetic_photo(w=1600, h=1200, seed=1):
+    rng = np.random.default_rng(seed)
+    page = np.full((1100, 780, 3), 235, np.uint8)
+    for i, y in enumerate(range(90, 1000, 38)):
+        cv2.putText(page, "Lorem ipsum dolor sit amet %d" % i, (60, y), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (30, 30, 30), 2)
+    cv2.rectangle(page, (60, 20), (300, 60), (200, 40, 40), -1)  # a red block -> colour page
+    bg = (rng.integers(60, 90, (h, w, 3))).astype(np.uint8)
+    # Project a 21x29.7 cm page tilted in 3D through a pinhole camera.
+    f = 1.2 * w
+    rx, ry = np.radians(28), np.radians(-12)
+    Rx = np.array([[1, 0, 0], [0, np.cos(rx), -np.sin(rx)], [0, np.sin(rx), np.cos(rx)]])
+    Ry = np.array([[np.cos(ry), 0, np.sin(ry)], [0, 1, 0], [-np.sin(ry), 0, np.cos(ry)]])
+    corners3d = np.array([[-10.5, -14.85, 0], [10.5, -14.85, 0], [10.5, 14.85, 0], [-10.5, 14.85, 0]])
+    cam = corners3d @ (Ry @ Rx).T + [0.5, 0.5, 48]
+    true = np.stack([f * cam[:, 0] / cam[:, 2] + w / 2, f * cam[:, 1] / cam[:, 2] + h / 2], 1).astype(np.float32)
+    M = cv2.getPerspectiveTransform(np.array([[0, 0], [779, 0], [779, 1099], [0, 1099]], np.float32), true)
+    warped = cv2.warpPerspective(page, M, (w, h))
+    mask = cv2.warpPerspective(np.full(page.shape[:2], 255, np.uint8), M, (w, h))
+    img = np.where(mask[..., None] > 0, warped, bg)
+    xx = np.linspace(0.55, 1.0, w)[None, :, None]  # uneven lighting
+    img = (img * xx).astype(np.uint8)
+    return img, true / [w, h]
+
+
+def test_detect_and_process(tmp_path="/tmp"):
+    img, true = synthetic_photo()
+    q = detect.DocumentDetector().detect(img)
+    assert q is not None
+    err = np.abs(q - true).max()
+    assert err < 0.02, err
+    page = process.make_page(img, q)
+    assert page.ndim == 3  # colour block detected
+    h, w = page.shape[:2]
+    assert abs(h / w - 1100 / 780) < 0.08
+    # paper should be close to white after enhancement
+    assert np.median(page) > 225
+    data = pdf.write_pdf([page, process.make_page(img[..., ::-1].copy() * 0 + 200)])
+    assert data.startswith(b"%PDF")
+    cv2.imwrite(os.path.join(tmp_path, "pl_input.jpg"), img[..., ::-1])
+    cv2.imwrite(os.path.join(tmp_path, "pl_page.jpg"), page[..., ::-1])
+    open(os.path.join(tmp_path, "pl_test.pdf"), "wb").write(data)
+    print("corner error", err, "page", page.shape, "pdf bytes", len(data))
+
+
+def test_gray_document():
+    img, _ = synthetic_photo(seed=2)
+    img = cv2.cvtColor(cv2.cvtColor(img, cv2.COLOR_RGB2GRAY), cv2.COLOR_GRAY2RGB)
+    page = process.make_page(img)
+    assert page.ndim == 2
+
+
+def test_filters_and_bilevel_pdf():
+    img, true = synthetic_photo()
+    warped = process.prepare_page(img, true)
+    color, res = process.enhance(warped, "auto")
+    assert res == "color" and color.ndim == 3
+    gray, res = process.enhance(warped, "gray")
+    assert res == "gray" and gray.ndim == 2 and not process.is_bilevel(gray)
+    bw, res = process.enhance(warped, "bw")
+    assert res == "bw" and process.is_bilevel(bw)
+    # Text survives binarisation: a few percent of the page is black.
+    assert 0.01 < (bw == 0).mean() < 0.3
+    small = pdf.write_pdf([bw])
+    big = pdf.write_pdf([gray])
+    assert len(small) * 4 < len(big)
+
+
+def test_orientation_tags():
+    from paperlight.camera import orient, parse_orientation
+    assert parse_orientation("rotate-90") == (90, False)
+    assert parse_orientation("rotate-0") == (0, False)
+    assert parse_orientation("flip-rotate-270") == (270, True)
+    assert parse_orientation("bogus") is None
+    frame = np.zeros((2, 3, 3), np.uint8)
+    frame[0, 0] = 255  # top-left marker
+    out = orient(frame, 90)
+    assert out.shape == (3, 2, 3) and out[0, 1, 0] == 255  # clockwise: top-left -> top-right
+
+
+if __name__ == "__main__":
+    test_detect_and_process(); test_gray_document(); test_filters_and_bilevel_pdf(); test_orientation_tags(); print("ok")
