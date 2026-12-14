@@ -3,4 +3,5 @@ build/
 .flatpak-builder/
 repo/
 *.flatpak
+*.patch
 __pycache__/
