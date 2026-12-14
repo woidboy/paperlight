@@ -101,5 +101,32 @@ def test_ocr_text_layer():
         assert "Lorem ipsum dolor sit amet 12" in text
 
 
+def test_quad_from_contour():
+    """Side fitting recovers the corners of a tilted rectangle, even with a cut-off corner."""
+    rect = np.array([[200, 100], [900, 160], [860, 1000], [150, 950]], np.int32)
+    mask = np.zeros((1100, 1000), np.uint8)
+    cv2.fillPoly(mask, [rect], 255)
+    cv2.circle(mask, (200, 100), 40, 0, -1)  # a rounded / missing corner
+    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    quad = detect.quad_from_contour(max(contours, key=cv2.contourArea).reshape(-1, 2))
+    assert quad is not None
+    err = np.abs(detect.order_corners(quad) - detect.order_corners(rect)).max()
+    assert err < 8, err
+
+
+def test_segmentation_model():
+    import pytest
+    if detect.find_model() is None:
+        pytest.skip("model not available")
+    seg = detect.SegmentationDetector(detect.find_model())
+    img, true = synthetic_photo()
+    # The test page's top-left corner lies just outside the frame: the quick
+    # live mode is allowed to be rougher there than the thorough capture mode.
+    for thorough, limit in ((False, 0.08), (True, 0.03)):
+        q = seg.detect(img, thorough=thorough)
+        assert q is not None
+        assert np.abs(detect.order_corners(q) - detect.order_corners(true)).max() < limit
+
+
 if __name__ == "__main__":
-    test_detect_and_process(); test_gray_document(); test_filters_and_bilevel_pdf(); test_orientation_tags(); test_ocr_text_layer(); print("ok")
+    test_detect_and_process(); test_gray_document(); test_filters_and_bilevel_pdf(); test_orientation_tags(); test_ocr_text_layer(); test_quad_from_contour(); test_segmentation_model(); print("ok")

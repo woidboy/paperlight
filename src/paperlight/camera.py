@@ -32,7 +32,7 @@ gi.require_version("GstVideo", "1.0")
 from gi.repository import GLib, GObject, Gst, GstVideo  # noqa: E402
 
 from . import portal  # noqa: E402
-from .detect import DocumentDetector, QuadSmoother  # noqa: E402
+from .detect import QuadSmoother, default_detector  # noqa: E402
 from .orientation import orient, parse_orientation  # noqa: E402
 
 Gst.init(None)
@@ -180,7 +180,8 @@ class Camera(GObject.Object):
         self.index = 0
         self.user_rotation = 0  # extra clockwise correction chosen by the user
         self._stream_orientation = None  # from the image-orientation tag
-        self.detector = DocumentDetector()
+        self.detector = default_detector()
+        self._detecting = False  # a live detection is running in the background
         self._smoother = QuadSmoother()
         self._lock = threading.Lock()
         self._frame = None
@@ -473,20 +474,33 @@ class Camera(GObject.Object):
         s = PREVIEW_MAX_SIDE / max(fh, fw)
         preview = cv2.resize(frame, (int(fw * s), int(fh * s)), interpolation=cv2.INTER_AREA) if s < 1 else frame
 
+        # Detection runs in its own thread so a slow phone never stalls the
+        # preview; the outline is updated whenever a result is ready.
         now = time.monotonic()
-        quad = self._quad
-        if now - self._last_detect >= DETECT_INTERVAL:
+        if not self._detecting and now - self._last_detect >= DETECT_INTERVAL:
             self._last_detect = now
-            quad = self._smoother.update(self.detector.detect(preview))
+            self._detecting = True
+            threading.Thread(target=self._detect_live, args=(preview,), daemon=True).start()
 
         with self._lock:
-            self._frame, self._preview, self._quad = frame, preview, quad
+            self._frame, self._preview = frame, preview
             self._got_frame = True
             if self._idle_pending:
                 return Gst.FlowReturn.OK
             self._idle_pending = True
         GLib.idle_add(self._emit_frame)
         return Gst.FlowReturn.OK
+
+    def _detect_live(self, preview):
+        try:
+            found = self.detector.detect(preview)
+        except Exception as e:  # never let detection take the camera down
+            debug(f"detection failed: {e}")
+            found = None
+        with self._lock:
+            if self.running:
+                self._quad = self._smoother.update(found)
+        self._detecting = False
 
     def _emit_frame(self):
         with self._lock:

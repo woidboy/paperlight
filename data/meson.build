@@ -14,6 +14,9 @@ install_data('icons/hicolor/symbolic/apps/' + app_id + '-symbolic.svg',
 install_data('icons/hicolor/scalable/actions/paperlight-rotate-right-symbolic.svg',
   install_dir: get_option('datadir') / 'icons/hicolor/scalable/actions')
 
+install_data('models/fairscan-segmentation.onnx',
+  install_dir: get_option('datadir') / meson.project_name() / 'models')
+
 desktop_utils = find_program('desktop-file-validate', required: false)
 if desktop_utils.found()
   test('Validate desktop file', desktop_utils, args: [desktop_file])
