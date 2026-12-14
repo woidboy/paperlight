@@ -81,3 +81,22 @@
   background-color: @window_bg_color;
   color: @window_fg_color;
 }
+
+/* Reordering pages by dragging */
+.lifted {
+  opacity: 0.35;
+}
+
+.drop-before .page-button {
+  box-shadow: -6px 0 0 -1px @accent_bg_color;
+}
+
+.drop-after .page-button {
+  box-shadow: 6px 0 0 -1px @accent_bg_color;
+}
+
+.drag-ghost {
+  border-radius: 6px;
+  box-shadow: 0 6px 18px alpha(black, 0.35);
+  opacity: 0.9;
+}

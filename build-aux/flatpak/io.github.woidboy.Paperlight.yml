@@ -87,6 +87,9 @@ modules:
       - -DDISABLE_CURL=ON
       - -DDISABLE_ARCHIVE=ON
       - -DGRAPHICS_DISABLED=ON
+      # Where to find the language data (CMake builds don't set this, and
+      # Tesseract then looks in the current folder).
+      - -DTESSDATA_PREFIX=/app/share
       # Tesseract's own advice: OpenMP makes it slower in most real use.
       - -DOPENMP_BUILD=OFF
     sources:

@@ -36,7 +36,8 @@ Set `PAPERLIGHT_CAMERA_BACKEND=portal` or `libcamera` to override the choice.
   layer, so the text can be searched, selected and copied. Choose the
   languages in Preferences; the Flatpak includes English, German, French,
   Spanish, Italian, Dutch and Portuguese
-- Reorder pages: the Move menu in a page's view, or drag cards with a mouse
+- Reorder pages: long-press a page in the overview and drag it (with a mouse,
+  just drag), or use the Move menu in a page's view
 - After saving: open the PDF, show it in its folder, or start a new document
 - Import existing photos from the gallery or the file system
 - The preview is turned upright automatically using libcamera's sensor

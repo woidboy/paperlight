@@ -36,18 +36,47 @@ def tesseract_path():
     return shutil.which("tesseract")
 
 
+def _tessdata_args(exe):
+    """Point Tesseract at the language data installed next to it (for example
+    /app/share/tessdata in the Flatpak), unless TESSDATA_PREFIX is set."""
+    if os.environ.get("TESSDATA_PREFIX"):
+        return []
+    folder = os.path.join(os.path.dirname(os.path.realpath(exe)), "..", "share", "tessdata")
+    if any(name.endswith(".traineddata") for name in (os.listdir(folder) if os.path.isdir(folder) else [])):
+        return ["--tessdata-dir", os.path.normpath(folder)]
+    return []
+
+
+# Why text recognition can't be used, if it can't (shown in Preferences).
+problem = None
+
+
 def available_languages():
     """Installed Tesseract languages (without the orientation model)."""
+    global problem
     exe = tesseract_path()
     if exe is None:
+        problem = "Tesseract isn't installed"
         return []
     try:
-        out = subprocess.run([exe, "--list-langs"], capture_output=True, text=True, timeout=20).stdout
-    except (OSError, subprocess.SubprocessError):
+        proc = subprocess.run([exe, *_tessdata_args(exe), "--list-langs"],
+                              capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError) as e:
+        problem = f"Tesseract couldn't be started: {e}"
         return []
+    # Tesseract versions differ in whether the list goes to stdout or stderr.
+    out = proc.stdout if "List of available languages" in proc.stdout else proc.stderr
     langs = [line.strip() for line in out.splitlines()[1:] if line.strip()]
-    return sorted((lang for lang in langs if lang not in ("osd", "equ")),
-                  key=lambda lang: LANGUAGE_NAMES.get(lang, lang))
+    langs = sorted((lang for lang in langs if lang not in ("osd", "equ")),
+                   key=lambda lang: LANGUAGE_NAMES.get(lang, lang))
+    if not langs:
+        detail = (proc.stderr or proc.stdout).strip().splitlines()
+        problem = "No language data found" + (f" ({detail[0]})" if detail else "")
+    else:
+        problem = None
+    if os.environ.get("PAPERLIGHT_DEBUG"):
+        print(f"[paperlight] tesseract={exe} languages={langs} problem={problem}", flush=True)
+    return langs
 
 
 def default_languages(available):
@@ -78,7 +107,7 @@ def text_layer(image, languages, timeout=300):
         cv2.imwrite(src, enc, [cv2.IMWRITE_PNG_COMPRESSION, 1])
         base = os.path.join(tmp, "text")
         env = dict(os.environ, OMP_THREAD_LIMIT="1")
-        cmd = [exe, src, base, "-l", "+".join(languages), "--psm", "1", "--dpi", "300",
+        cmd = [exe, *_tessdata_args(exe), src, base, "-l", "+".join(languages), "--psm", "1", "--dpi", "300",
                "-c", "textonly_pdf=1", "pdf"]
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
         if proc.returncode != 0 or not os.path.exists(base + ".pdf"):
