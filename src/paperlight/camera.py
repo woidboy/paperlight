@@ -33,6 +33,7 @@ from gi.repository import GLib, GObject, Gst, GstVideo  # noqa: E402
 
 from . import portal  # noqa: E402
 from .detect import DocumentDetector, QuadSmoother  # noqa: E402
+from .orientation import orient, parse_orientation  # noqa: E402
 
 Gst.init(None)
 
@@ -78,33 +79,6 @@ def _is_libcamera(props):
 def _sort_key(props):
     location = str(props.get("api.libcamera.location", "")).lower()
     return {"back": 0, "1": 0, "front": 1, "0": 1}.get(location, 2)
-
-
-_ROTATE = {90: cv2.ROTATE_90_CLOCKWISE, 180: cv2.ROTATE_180, 270: cv2.ROTATE_90_COUNTERCLOCKWISE}
-
-
-def parse_orientation(tag):
-    """GStreamer image-orientation tag -> (clockwise degrees, mirror afterwards).
-
-    The tag says how to turn the frame to display it upright; videoflip uses
-    the same mapping ("flip-rotate-90" = rotate 90° clockwise, then mirror).
-    """
-    if not tag:
-        return None
-    flip = tag.startswith("flip-")
-    try:
-        deg = int(tag.rsplit("-", 1)[-1])
-    except ValueError:
-        return None
-    return (deg % 360, flip) if deg % 90 == 0 else None
-
-
-def orient(frame, degrees, flip=False):
-    if degrees % 360:
-        frame = cv2.rotate(frame, _ROTATE[degrees % 360])
-    if flip:
-        frame = cv2.flip(frame, 1)
-    return frame
 
 
 def _mounting_rotation(props):
