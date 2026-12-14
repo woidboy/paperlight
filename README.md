@@ -32,6 +32,12 @@ Set `PAPERLIGHT_CAMERA_BACKEND=portal` or `libcamera` to override the choice.
 - Adjust the page corners by hand when detection misses: drag the handles
   (a magnifier shows the corner under your finger), detect again, or use the
   whole photo. When no page is found at capture, a notification offers this
+- **Searchable PDFs:** text recognition (Tesseract) adds an invisible text
+  layer, so the text can be searched, selected and copied. Choose the
+  languages in Preferences; the Flatpak includes English, German, French,
+  Spanish, Italian, Dutch and Portuguese
+- Reorder pages: the Move menu in a page's view, or drag cards with a mouse
+- After saving: open the PDF, show it in its folder, or start a new document
 - Import existing photos from the gallery or the file system
 - The preview is turned upright automatically using libcamera's sensor
   rotation (the stream's image-orientation tag, or the camera's rotation
@@ -81,7 +87,7 @@ libcamera ones.
 
 Requires Python 3, PyGObject, GTK 4, libadwaita, GStreamer with libcamera's
 `libcamerasrc` (or GStreamer's PipeWire plugin for the portal backend), numpy,
-OpenCV and pycairo.
+OpenCV, pycairo and pypdf; Tesseract for text recognition.
 
 ```sh
 meson setup _build --prefix="$PWD/_install"
@@ -110,9 +116,17 @@ Image pipeline tests: `python3 -m pytest tests`
 | `src/paperlight/cropeditor.py` | Corner adjustment widget |
 | `src/paperlight/detect.py` | Page corner detection (OpenCV) |
 | `src/paperlight/process.py` | Perspective correction, aspect ratio recovery, enhancement |
-| `src/paperlight/pdf.py` | Multi-page PDF writer (cairo, JPEG pages) |
+| `src/paperlight/ocr.py` | Text recognition with Tesseract |
+| `src/paperlight/pdf.py` | Multi-page PDF writer (cairo images + OCR text layer via pypdf) |
 | `src/paperlight/window.py` | Camera and document screens |
-| `build-aux/flatpak/` | Flatpak manifest (GNOME 51 runtime, numpy, OpenCV) |
+| `build-aux/flatpak/` | Flatpak manifest (GNOME 51 runtime, numpy, OpenCV, Tesseract, pypdf) |
+
+## Adding OCR languages
+
+The Flatpak bundles Tesseract's "fast" models. To add one, append its
+`.traineddata` file from [tessdata_fast](https://github.com/tesseract-ocr/tessdata_fast)
+to the `tessdata` module in the manifest (URL pinned to a commit, plus its
+sha256). Language names for Preferences are in `src/paperlight/ocr.py`.
 
 ## Differences from FairScan
 
@@ -120,7 +134,6 @@ Image pipeline tests: `python3 -m pytest tests`
   currently uses classical OpenCV edge and contour detection behind the same
   interface (`DocumentDetector.detect()`), so the model can be added later.
   FairScan's model is published in its `fairscan-segmentation-model` repository.
-- There is no OCR yet (FairScan uses Tesseract).
 
 ## License
 
