@@ -16,6 +16,13 @@ bundled or compiled:
 
 Set `PAPERLIGHT_CAMERA_BACKEND=portal` or `libcamera` to override the choice.
 
+<p align="center">
+  <img src="data/screenshots/scan.png" width="200" alt="Scanning: the detected page is outlined in the live camera image">
+  <img src="data/screenshots/pages.png" width="200" alt="The scanned pages of a document, each with its filter">
+  <img src="data/screenshots/page.png" width="200" alt="A page with filter buttons and adjustment sliders">
+  <img src="data/screenshots/corners.png" width="200" alt="Adjusting the page corners by hand">
+</p>
+
 ## Features
 
 - Live preview with the detected page outlined. Pages are found with

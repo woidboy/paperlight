@@ -28,6 +28,24 @@
   <url type="homepage">https://github.com/woidboy/paperlight</url>
   <url type="bugtracker">https://github.com/woidboy/paperlight/issues</url>
   <url type="vcs-browser">https://github.com/woidboy/paperlight</url>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/woidboy/paperlight/main/data/screenshots/scan.png</image>
+      <caption>The detected page is outlined in the live camera image</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/woidboy/paperlight/main/data/screenshots/pages.png</image>
+      <caption>The scanned pages of a document, each with its own filter</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/woidboy/paperlight/main/data/screenshots/page.png</image>
+      <caption>Filters and sliders to fine-tune a page</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/woidboy/paperlight/main/data/screenshots/corners.png</image>
+      <caption>Adjusting the page corners by hand</caption>
+    </screenshot>
+  </screenshots>
   <content_rating type="oars-1.1"/>
   <requires>
     <display_length compare="ge">320</display_length>
