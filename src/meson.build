@@ -25,6 +25,7 @@ install_data(
   'paperlight/portal.py',
   'paperlight/process.py',
   'paperlight/window.py',
+  'paperlight/zoomview.py',
   'paperlight/style.css',
   install_dir: pkgdatadir / 'paperlight',
 )

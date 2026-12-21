@@ -100,3 +100,7 @@
   box-shadow: 0 6px 18px alpha(black, 0.35);
   opacity: 0.9;
 }
+
+.zoom-view {
+  background-color: alpha(currentColor, 0.04);
+}

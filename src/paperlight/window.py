@@ -18,6 +18,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, Graphene, Gtk  # noqa: E402
 from . import ocr, pdf, process  # noqa: E402
 from .camera import Camera  # noqa: E402
 from .cropeditor import CornerEditor, is_convex  # noqa: E402
+from .zoomview import ZoomView  # noqa: E402
 
 MAX_ORIGINAL_SIDE = 4000  # originals kept for corner adjustment
 KEEP = object()  # "leave the corners as they are"
@@ -901,10 +902,10 @@ class PaperlightWindow(Adw.ApplicationWindow):
         view.add_top_bar(header)
 
         overlay = Gtk.Overlay()
-        self.page_picture = Gtk.Picture(content_fit=Gtk.ContentFit.CONTAIN, can_shrink=True,
-                                        hexpand=True, vexpand=True, margin_top=12, margin_bottom=12,
-                                        margin_start=12, margin_end=12)
-        self.page_picture.add_css_class("page-card")
+        # Pinch, double-tap or Ctrl+scroll to zoom into the page.
+        self.page_picture = ZoomView()
+        self._zoomed_page = None
+        self._zoomed_shape = None
         overlay.set_child(self.page_picture)
         self.page_spinner = make_spinner()
         self.page_spinner.set_visible(False)
@@ -957,7 +958,13 @@ class PaperlightWindow(Adw.ApplicationWindow):
             return
         self.page_view.set_title(_("{} / {}").format(self.pages.index(page) + 1, len(self.pages)))
         self.move_button.set_sensitive(len(self.pages) > 1)
-        self.page_picture.set_paintable(texture_from_array(process.thumbnail(page.image, 1600)))
+        h, w = page.image.shape[:2]
+        same_page = page is self._zoomed_page
+        self._zoomed_page = page
+        self.page_picture.set_page(texture_from_array(process.thumbnail(page.image, 1600)), (w, h),
+                                   lambda img=page.image: texture_from_array(img),
+                                   keep_zoom=same_page and page.image.shape[:2] == self._zoomed_shape)
+        self._zoomed_shape = page.image.shape[:2]
         self._syncing = True
         self.filter_buttons[page.mode].set_active(True)
         self._syncing = False

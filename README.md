@@ -39,6 +39,7 @@ Set `PAPERLIGHT_CAMERA_BACKEND=portal` or `libcamera` to override the choice.
   layer, so the text can be searched, selected and copied. Choose the
   languages in Preferences; the Flatpak includes English, German, French,
   Spanish, Italian, Dutch and Portuguese
+- Zoom into a scanned page: pinch, double-tap, or Ctrl + scroll wheel
 - Reorder pages: long-press a page in the overview and drag it (with a mouse,
   just drag), or use the Move menu in a page's view
 - After saving: open the PDF, show it in its folder, or start a new document
