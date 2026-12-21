@@ -19,6 +19,7 @@ install_data(
   'paperlight/cropeditor.py',
   'paperlight/detect.py',
   'paperlight/main.py',
+  'paperlight/ocr.py',
   'paperlight/pdf.py',
   'paperlight/portal.py',
   'paperlight/process.py',

@@ -32,11 +32,40 @@ def _bilevel_surface(img):
     return cairo.ImageSurface.create_for_data(memoryview(buf.reshape(-1)), cairo.FORMAT_RGB24, w, h, stride)
 
 
-def write_pdf(pages, target=None, title="Scan", quality=85):
+def add_text_layers(pdf_bytes, text_layers):
+    """Lay invisible text pages (from OCR) over the image pages.
+
+    `text_layers` has one entry per page: PDF bytes or None. Each text page
+    is scaled onto the image page it belongs to.
+    """
+    from pypdf import PdfReader, PdfWriter, Transformation
+
+    writer = PdfWriter(clone_from=PdfReader(io.BytesIO(pdf_bytes)))
+    for page, layer in zip(writer.pages, text_layers):
+        if not layer:
+            continue
+        text_page = PdfReader(io.BytesIO(layer)).pages[0]
+        sx = float(page.mediabox.width) / float(text_page.mediabox.width)
+        sy = float(page.mediabox.height) / float(text_page.mediabox.height)
+        page.merge_transformed_page(text_page, Transformation().scale(sx, sy))
+    writer.compress_identical_objects()  # the OCR font is shared by all pages
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+def write_pdf(pages, target=None, title="Scan", quality=85, text_layers=None):
     """Write `pages` (RGB or greyscale numpy arrays) to `target` (path or file).
 
+    `text_layers`, if given, holds an OCR text-layer PDF (or None) per page.
     Returns the PDF as bytes when `target` is None.
     """
+    if text_layers and any(text_layers):
+        data = add_text_layers(write_pdf(pages, None, title, quality), text_layers)
+        if target is None:
+            return data
+        target.write(data) if hasattr(target, "write") else open(target, "wb").write(data)
+        return None
     out = io.BytesIO() if target is None else target
     surface = cairo.PDFSurface(out, A4_W, A4_H)
     surface.set_metadata(cairo.PDF_METADATA_TITLE, title)

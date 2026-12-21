@@ -86,5 +86,20 @@ def test_orientation_tags():
     assert out.shape == (3, 2, 3) and out[0, 1, 0] == 255  # clockwise: top-left -> top-right
 
 
+def test_ocr_text_layer():
+    import shutil
+    import subprocess
+    import pytest
+    from paperlight import ocr
+    if ocr.tesseract_path() is None or "eng" not in ocr.available_languages():
+        pytest.skip("Tesseract with English isn't installed")
+    img, true = synthetic_photo()
+    page = process.make_page(img, true, mode="gray")
+    data = pdf.write_pdf([page], text_layers=[ocr.text_layer(page, ["eng"])])
+    if shutil.which("pdftotext"):
+        text = subprocess.run(["pdftotext", "-", "-"], input=data, capture_output=True).stdout.decode()
+        assert "Lorem ipsum dolor sit amet 12" in text
+
+
 if __name__ == "__main__":
-    test_detect_and_process(); test_gray_document(); test_filters_and_bilevel_pdf(); test_orientation_tags(); print("ok")
+    test_detect_and_process(); test_gray_document(); test_filters_and_bilevel_pdf(); test_orientation_tags(); test_ocr_text_layer(); print("ok")

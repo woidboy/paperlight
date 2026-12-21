@@ -16,7 +16,7 @@
       <li>Automatic page detection with a live outline</li>
       <li>Perspective correction</li>
       <li>Automatic enhancement: even lighting, white paper, sharp text</li>
-      <li>Multi-page PDF export</li>
+      <li>Multi-page PDF export, searchable thanks to text recognition</li>
       <li>Everything is processed on your device</li>
     </ul>
     <p>Inspired by FairScan for Android.</p>
@@ -45,6 +45,15 @@
     <color type="primary" scheme_preference="dark">#1c4a7a</color>
   </branding>
   <releases>
+    <release version="0.2.0" date="2026-12-13">
+      <description>
+        <ul>
+          <li>Searchable PDFs: text recognition with a choice of languages</li>
+          <li>Reorder pages</li>
+          <li>After saving, open the PDF, show it in its folder or start a new document</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-12-12">
       <description>
         <p>First release.</p>

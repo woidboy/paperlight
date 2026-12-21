@@ -14,7 +14,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
-from . import pdf, process  # noqa: E402
+from . import ocr, pdf, process  # noqa: E402
 from .camera import Camera  # noqa: E402
 from .cropeditor import CornerEditor, is_convex  # noqa: E402
 
@@ -167,6 +167,7 @@ class PaperlightWindow(Adw.ApplicationWindow):
         menu = Gio.Menu()
         section = Gio.Menu()
         section.append(_("Import Image…"), "win.import")
+        section.append(_("Preferences"), "win.preferences")
         menu.append_section(None, section)
         filters = Gio.Menu()
         for key in process.FILTERS:
@@ -292,6 +293,7 @@ class PaperlightWindow(Adw.ApplicationWindow):
             ("switch-camera", self.on_switch_camera),
             ("save-pdf", self.on_save_pdf),
             ("discard", self.on_discard),
+            ("preferences", self.on_preferences),
         ):
             action = Gio.SimpleAction.new(name, None)
             action.connect("activate", cb)
@@ -305,6 +307,11 @@ class PaperlightWindow(Adw.ApplicationWindow):
         self.get_application().set_accels_for_action("win.capture", ["space", "Return"])
         self.get_application().set_accels_for_action("win.import", ["<Ctrl>o"])
         self.get_application().set_accels_for_action("win.save-pdf", ["<Ctrl>s"])
+        self.get_application().set_accels_for_action("win.preferences", ["<Ctrl>comma"])
+        move = Gio.SimpleAction.new("move-page", GLib.VariantType.new("s"))
+        move.connect("activate", lambda action, value: self._move_page(self.current_page, value.get_string()))
+        self.add_action(move)
+        self.ocr_languages_available = ocr.available_languages()
 
     # ---- camera ---------------------------------------------------------------
 
@@ -497,30 +504,130 @@ class PaperlightWindow(Adw.ApplicationWindow):
 
         dialog.save(self, None, done)
 
+    def _ocr_settings(self):
+        """(enabled, languages) for text recognition."""
+        available = self.ocr_languages_available
+        if not available:
+            return False, []
+        langs = [lang for lang in self.config.get("ocr_languages", []) if lang in available]
+        return bool(self.config.get("ocr", True)), langs or ocr.default_languages(available)
+
     def _write_pdf(self, gfile):
         images = [p.image for p in self.pages]
         title = os.path.splitext(gfile.get_basename() or "Scan")[0]
+        use_ocr, langs = self._ocr_settings()
         self.save_btn.set_sensitive(False)
+        self._saving = True
+
+        def progress(i):
+            self.save_btn.set_label(_("Reading Text {}/{}…").format(i, len(images)))
+            return GLib.SOURCE_REMOVE
 
         def work():
+            layers, ocr_error = None, None
+            if use_ocr:
+                layers = []
+                for i, img in enumerate(images, 1):
+                    GLib.idle_add(progress, i)
+                    try:
+                        layers.append(ocr.text_layer(img, langs))
+                    except Exception as e:  # save the scan anyway, just without text
+                        layers.append(None)
+                        ocr_error = str(e)
             try:
-                data = pdf.write_pdf(images, title=title)
+                data = pdf.write_pdf(images, title=title, text_layers=layers)
                 gfile.replace_contents(data, None, False, Gio.FileCreateFlags.REPLACE_DESTINATION, None)
                 err = None
             except Exception as e:
                 err = str(e)
-            GLib.idle_add(finished, err)
+            GLib.idle_add(finished, err, ocr_error)
 
-        def finished(err):
-            self.save_btn.set_sensitive(True)
+        def finished(err, ocr_error):
+            self._saving = False
+            self.save_btn.set_label(_("Save PDF"))
+            self._update_controls()
             if err:
                 self.toast(_("Couldn't save the PDF: {}").format(err))
                 return
-            toast = Adw.Toast(title=_("PDF saved"), button_label=_("Open"), timeout=6)
-            toast.connect("button-clicked", lambda *args: Gtk.FileLauncher(file=gfile).launch(self, None, None))
-            self.toasts.add_toast(toast)
+            if ocr_error:
+                self.toast(_("Saved, but text recognition failed: {}").format(ocr_error))
+            self._show_saved_dialog(gfile)
 
         threading.Thread(target=work, daemon=True).start()
+
+    def _show_saved_dialog(self, gfile):
+        dialog = Adw.AlertDialog(heading=_("PDF Saved"), body=gfile.get_basename() or "")
+        dialog.add_response("open", _("Open"))
+        dialog.add_response("folder", _("Show in Folder"))
+        dialog.add_response("new", _("New Document"))
+        dialog.add_response("close", _("Done"))
+        dialog.set_response_appearance("open", Adw.ResponseAppearance.SUGGESTED)
+        dialog.set_default_response("open")
+        dialog.set_close_response("close")
+
+        def response(dlg, resp):
+            launcher = Gtk.FileLauncher(file=gfile)
+            if resp == "open":
+                launcher.launch(self, None, None)
+            elif resp == "folder":
+                launcher.open_containing_folder(self, None, None)
+            elif resp == "new":
+                self._clear_document()
+
+        dialog.connect("response", response)
+        dialog.present(self)
+
+    def _clear_document(self):
+        self.pages.clear()
+        self._refresh_pages()
+        self._update_controls()
+        self.nav.pop_to_tag("camera")
+
+    # ---- preferences --------------------------------------------------------------
+
+    def on_preferences(self, *args):
+        dialog = Adw.PreferencesDialog(title=_("Preferences"))
+        page = Adw.PreferencesPage()
+        dialog.add(page)
+        group = Adw.PreferencesGroup(title=_("Text Recognition"),
+                                     description=_("Makes saved PDFs searchable and lets you copy their "
+                                                   "text. Runs on this device; it takes a few seconds "
+                                                   "per page."))
+        page.add(group)
+        available = self.ocr_languages_available
+        enabled, langs = self._ocr_settings()
+        switch = Adw.SwitchRow(title=_("Recognize Text"), active=enabled, sensitive=bool(available))
+        if not available:
+            switch.set_subtitle(_("Tesseract isn't installed"))
+        group.add(switch)
+
+        lang_group = Adw.PreferencesGroup(title=_("Languages"),
+                                          description=_("Choose the languages of your documents. "
+                                                        "Fewer languages are faster and more accurate."))
+        page.add(lang_group)
+        rows = {}
+        for lang in available:
+            row = Adw.SwitchRow(title=_(ocr.LANGUAGE_NAMES.get(lang, lang)), active=lang in langs)
+            rows[lang] = row
+            lang_group.add(row)
+        lang_group.set_sensitive(enabled)
+
+        def store(*args):
+            chosen = [lang for lang, row in rows.items() if row.get_active()]
+            if not chosen and rows:
+                # Keep at least one language.
+                first = next(iter(rows))
+                rows[first].set_active(True)
+                return
+            self.config["ocr"] = switch.get_active()
+            self.config["ocr_languages"] = chosen
+            lang_group.set_sensitive(switch.get_active())
+            save_config(self.config)
+
+        switch.connect("notify::active", store)
+        for row in rows.values():
+            row.connect("notify::active", store)
+        dialog.present(self)
 
     def on_discard(self, *args):
         if not self.pages:
@@ -534,10 +641,7 @@ class PaperlightWindow(Adw.ApplicationWindow):
 
         def response(dlg, resp):
             if resp == "discard":
-                self.pages.clear()
-                self._refresh_pages()
-                self._update_controls()
-                self.nav.pop_to_tag("camera")
+                self._clear_document()
 
         dialog.connect("response", response)
         dialog.present(self)
@@ -553,6 +657,8 @@ class PaperlightWindow(Adw.ApplicationWindow):
         for i, page in enumerate(self.pages):
             self.flow.append(self._page_widget(i, page))
         self.doc_stack.set_visible_child_name("pages" if self.pages else "empty")
+        n = len(self.pages)
+        self.doc_page.set_title(_("1 Page") if n == 1 else _("{} Pages").format(n) if n else _("Document"))
         if self.pages:
             self.thumb_picture.set_from_paintable(self.pages[-1].thumb)
         else:
@@ -584,7 +690,47 @@ class PaperlightWindow(Adw.ApplicationWindow):
         row.append(rot)
         row.append(delete)
         box.append(row)
+        self._add_reorder_dnd(box, page)
         return box
+
+    def _add_reorder_dnd(self, card, page):
+        """Drag a page card onto another to move it there (mouse only: on a
+        touchscreen a drag must scroll the list; use the page's Move menu)."""
+        source = Gtk.DragSource(actions=Gdk.DragAction.MOVE)
+
+        def prepare(src, x, y):
+            device = src.get_current_event_device()
+            if device is not None and device.get_source() == Gdk.InputSource.TOUCHSCREEN:
+                return None
+            src.set_icon(page.thumb, 40, 40)
+            return Gdk.ContentProvider.new_for_value(self.pages.index(page))
+
+        source.connect("prepare", prepare)
+        card.add_controller(source)
+        target = Gtk.DropTarget.new(int, Gdk.DragAction.MOVE)
+
+        def drop(tgt, value, x, y):
+            if not (0 <= value < len(self.pages)) or page not in self.pages or self.pages[value] is page:
+                return False
+            moved = self.pages.pop(value)
+            self.pages.insert(self.pages.index(page) + (1 if value <= self.pages.index(page) else 0), moved)
+            self._refresh_pages()
+            return True
+
+        target.connect("drop", drop)
+        card.add_controller(target)
+
+    def _move_page(self, page, where):
+        if page not in self.pages:
+            return
+        i = self.pages.index(page)
+        j = {"first": 0, "earlier": i - 1, "later": i + 1, "last": len(self.pages) - 1}[where]
+        j = max(0, min(len(self.pages) - 1, j))
+        if i == j:
+            return
+        self.pages.insert(j, self.pages.pop(i))
+        self._refresh_pages()
+        self._show_current_page()
 
     def _rotate_page(self, page):
         page.rotate()
@@ -616,7 +762,8 @@ class PaperlightWindow(Adw.ApplicationWindow):
         self.thumb_spinner.set_visible(self.processing > 0)
         self.thumb_btn.set_sensitive(n > 0)
         self.done_btn.set_sensitive(n > 0)
-        self.save_btn.set_sensitive(n > 0 and not any(p.busy for p in self.pages))
+        self.save_btn.set_sensitive(n > 0 and not any(p.busy for p in self.pages)
+                                    and not getattr(self, "_saving", False))
         if n == 0 and self.nav.get_visible_page().get_tag() == "document":
             self.doc_stack.set_visible_child_name("empty")
 
@@ -632,6 +779,14 @@ class PaperlightWindow(Adw.ApplicationWindow):
         delete.connect("clicked", lambda *args: self._delete_page(self.current_page))
         rotate = Gtk.Button(icon_name="paperlight-rotate-right-symbolic", tooltip_text=_("Rotate"))
         rotate.connect("clicked", lambda *args: self._rotate_page(self.current_page))
+        move_menu = Gio.Menu()
+        move_menu.append(_("Move to Start"), "win.move-page::first")
+        move_menu.append(_("Move Earlier"), "win.move-page::earlier")
+        move_menu.append(_("Move Later"), "win.move-page::later")
+        move_menu.append(_("Move to End"), "win.move-page::last")
+        self.move_button = Gtk.MenuButton(icon_name="view-more-symbolic", menu_model=move_menu,
+                                          tooltip_text=_("Move Page"))
+        header.pack_end(self.move_button)
         header.pack_end(delete)
         header.pack_end(rotate)
         view.add_top_bar(header)
@@ -691,7 +846,8 @@ class PaperlightWindow(Adw.ApplicationWindow):
         page = self.current_page
         if page is None or page not in self.pages:
             return
-        self.page_view.set_title(_("Page {} of {}").format(self.pages.index(page) + 1, len(self.pages)))
+        self.page_view.set_title(_("{} / {}").format(self.pages.index(page) + 1, len(self.pages)))
+        self.move_button.set_sensitive(len(self.pages) > 1)
         self.page_picture.set_paintable(texture_from_array(process.thumbnail(page.image, 1600)))
         self._syncing = True
         self.filter_buttons[page.mode].set_active(True)
