@@ -1,0 +1,12 @@
+[Desktop Entry]
+Name=Paperlight
+Comment=Scan documents to PDF with your camera
+Exec=paperlight
+Icon=io.github.woidboy.Paperlight
+Terminal=false
+Type=Application
+Categories=Office;Scanning;GTK;GNOME;
+Keywords=scan;scanner;document;pdf;camera;paper;receipt;
+StartupNotify=true
+DBusActivatable=false
+X-Purism-FormFactor=Workstation;Mobile;
