@@ -45,18 +45,17 @@
     <color type="primary" scheme_preference="dark">#1c4a7a</color>
   </branding>
   <releases>
-    <release version="0.2.0" date="2026-12-13">
-      <description>
-        <ul>
-          <li>Searchable PDFs: text recognition with a choice of languages</li>
-          <li>Reorder pages</li>
-          <li>After saving, open the PDF, show it in its folder or start a new document</li>
-        </ul>
-      </description>
-    </release>
-    <release version="0.1.0" date="2026-12-12">
+    <release version="0.1.0" date="2026-12-21">
       <description>
         <p>First release.</p>
+        <ul>
+          <li>Live page detection with FairScan's document model</li>
+          <li>Perspective correction and adjustable corners</li>
+          <li>Filters: Auto, Color, Gray and black and white, each with fine-tuning sliders</li>
+          <li>Searchable multi-page PDFs with text recognition</li>
+          <li>Reorder, rotate and zoom pages</li>
+          <li>Uses the system camera through libcamera</li>
+        </ul>
       </description>
     </release>
   </releases>
