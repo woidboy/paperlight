@@ -27,6 +27,9 @@ Set `PAPERLIGHT_CAMERA_BACKEND=portal` or `libcamera` to override the choice.
 - Filters per page: **Auto** (colour or grey, decided per page), **Color**,
   **Gray** and **B&W** (true black and white with a local threshold that
   ignores shadows). All of them even out the lighting and whiten the paper.
+  Two sliders per filter fine-tune the result: Lighter/Darker, plus
+  Softer/Stronger (Color, Gray, Auto) or Keep dots/Remove dots (B&W); the last
+  settings are used for new pages
   Tap a page to change its filter, or apply one to all pages; the filter for
   new pages is set in the main menu
 - Black-and-white pages are stored as 1-bit images in the PDF: lossless and

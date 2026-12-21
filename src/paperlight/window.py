@@ -73,7 +73,7 @@ class Page:
     memory.
     """
 
-    def __init__(self, original, corners, mode):
+    def __init__(self, original, corners, mode, bw=None, tone=None):
         h, w = original.shape[:2]
         s = MAX_ORIGINAL_SIDE / max(h, w)
         if s < 1:
@@ -82,9 +82,13 @@ class Page:
         self.corners = None if corners is None else np.asarray(corners, dtype=np.float32)
         self.turns = 0  # quarter turns clockwise
         self.mode = mode
+        self.bw = dict(process.BW_DEFAULTS, **(bw or {}))  # black-and-white settings
+        self.tone = dict(process.TONE_DEFAULTS, **(tone or {}))  # colour and grey settings
+        self.generation = 0  # bumped on every slider change
         self.busy = False
         self.image = self.resolved = self.thumb = None
         self._warped_jpeg = None
+        self._preview_source = None
 
     # The methods below that do image work run in worker threads.
 
@@ -100,13 +104,29 @@ class Page:
             use = self.corners if corners is KEEP else corners
             warped = process.straighten(self.original(), use)
             warped_jpeg = _encode(warped, 95)
+            self._preview_source = None
         else:
             warped = _decode(self._warped_jpeg)
             warped_jpeg = self._warped_jpeg
         for _i in range(self.turns % 4):
             warped = process.rotate(warped)
-        image, resolved = process.enhance(warped, mode or self.mode)
+        image, resolved = process.enhance(warped, mode or self.mode, bw=self.bw, tone=self.tone)
         return image, resolved, warped_jpeg
+
+    def settings(self, mode=None):
+        """The slider settings that apply to `mode` (default: the page's filter)."""
+        return self.bw if (mode or self.mode) == "bw" else self.tone
+
+    def preview_source(self):
+        """The straightened page, reduced, for quick slider previews (cached)."""
+        if self._preview_source is None:
+            warped = _decode(self._warped_jpeg) if self._warped_jpeg else process.straighten(self.original(), self.corners)
+            for _i in range(self.turns % 4):
+                warped = process.rotate(warped)
+            h, w = warped.shape[:2]
+            s = min(1.0, 1400 / max(h, w))
+            self._preview_source = cv2.resize(warped, (int(w * s), int(h * s)), interpolation=cv2.INTER_AREA)
+        return self._preview_source
 
     # Main thread.
 
@@ -118,6 +138,7 @@ class Page:
         self.thumb = texture_from_array(process.thumbnail(image))
 
     def rotate(self):
+        self._preview_source = None
         self.turns = (self.turns + 1) % 4
         self.set_result(process.rotate(self.image), self.resolved)
 
@@ -418,6 +439,8 @@ class PaperlightWindow(Adw.ApplicationWindow):
         self._update_controls()
         mode = self.default_filter
         detector = self.camera.detector
+        bw = dict(self.config.get("bw", {}))
+        tone = dict(self.config.get("tone", {}))
 
         def work():
             try:
@@ -426,7 +449,7 @@ class PaperlightWindow(Adw.ApplicationWindow):
                 corners = process.find_corners(rgb, detector)
                 if corners is None:
                     corners = quad
-                page = Page(rgb, corners, mode)
+                page = Page(rgb, corners, mode, bw=bw, tone=tone)
                 result = page.build()
                 err = None
             except Exception as e:  # keep the UI alive if OpenCV fails
@@ -933,6 +956,7 @@ class PaperlightWindow(Adw.ApplicationWindow):
         self.filter_hint.add_css_class("caption")
         self.filter_hint.add_css_class("dim-label")
         bottom.append(self.filter_hint)
+        bottom.append(self._build_adjust_controls())
         actions = Gtk.Box(spacing=6, homogeneous=True)
         corners = Gtk.Button(label=_("Adjust Corners"))
         corners.add_css_class("flat")
@@ -975,17 +999,177 @@ class PaperlightWindow(Adw.ApplicationWindow):
             "bw": _("Pure black and white; smallest PDF, sharpest text"),
         }
         self.filter_hint.set_label(hints[page.mode])
+        self.filter_hint.set_visible(page.mode == "auto")  # says what Auto picked
+        self._sync_adjust_controls(page)
         self.page_spinner.set_visible(page.busy)
 
     def _on_filter_toggled(self, button, key):
         if not button.get_active() or getattr(self, "_syncing", False) or self.current_page is None:
             return
-        if self.current_page.mode != key:
-            self._render_pages([self.current_page], key)
+        page = self.current_page
+        if page.mode != key:
+            # Drop a pending slider update; the new filter replaces it.
+            for attr in ("_adjust_preview_id", "_adjust_final_id"):
+                if getattr(self, attr, 0):
+                    GLib.source_remove(getattr(self, attr))
+                    setattr(self, attr, 0)
+            if page.busy and (getattr(self, "_adjust_pending", None) is page):
+                page.generation += 1
+                page.busy = False
+            self._render_pages([page], key)
 
     def _apply_filter_to_all(self, mode):
-        self._render_pages([p for p in self.pages if p.mode != mode], mode)
+        src = self.current_page
+        changed = []
+        for p in self.pages:
+            if p.mode != mode or p.settings(mode) != src.settings(mode):
+                if mode == "bw":
+                    p.bw = dict(src.bw)
+                else:
+                    p.tone = dict(src.tone)
+                p.generation += 1
+                changed.append(p)
+        self._render_pages(changed, mode)
         self.toast(_("Filter applied to all pages"))
+
+    # ---- adjustment sliders -------------------------------------------------------
+    #
+    # Every filter has two sliders: Lighter/Darker, plus Keep dots/Remove dots
+    # for B&W or Softer/Stronger for Color, Gray and Auto.
+
+    SECOND_SLIDER = {
+        "bw": ("cleanup", 0.0, 1.0, "Keep dots", "Remove dots"),
+        "tone": ("strength", -1.0, 1.0, "Softer", "Stronger"),
+    }
+
+    def _build_adjust_controls(self):
+        grid = Gtk.Grid(column_spacing=8, row_spacing=2, margin_start=6, margin_end=6)
+        self.adjust_scales, self.adjust_labels = [], []
+        for row in range(2):
+            scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, -1.0, 1.0, 0.05)
+            scale.set_draw_value(False)
+            scale.set_hexpand(True)
+            scale.connect("value-changed", self._on_adjust_changed, row)
+            labels = []
+            for col in (0, 2):
+                label = Gtk.Label(xalign=1 if col == 0 else 0)
+                label.add_css_class("caption")
+                label.add_css_class("dim-label")
+                grid.attach(label, col, row, 1, 1)
+                labels.append(label)
+            grid.attach(scale, 1, row, 1, 1)
+            self.adjust_scales.append(scale)
+            self.adjust_labels.append(labels)
+        reset = Gtk.Button(label=_("Reset"), halign=Gtk.Align.CENTER)
+        reset.add_css_class("flat")
+        reset.add_css_class("small-button")
+        reset.connect("clicked", self._on_adjust_reset)
+        grid.attach(reset, 0, 2, 3, 1)
+        return grid
+
+    def _slider_layout(self, mode):
+        """[(key, low, high, left label, right label, default)] for both sliders."""
+        group = "bw" if mode == "bw" else "tone"
+        defaults = process.BW_DEFAULTS if group == "bw" else process.TONE_DEFAULTS
+        key2, lo2, hi2, left2, right2 = self.SECOND_SLIDER[group]
+        return [("darkness", -1.0, 1.0, _("Lighter"), _("Darker"), defaults["darkness"]),
+                (key2, lo2, hi2, _(left2), _(right2), defaults[key2])]
+
+    def _sync_adjust_controls(self, page):
+        self._syncing = True
+        settings = page.settings()
+        for scale, labels, (key, lo, hi, left, right, default) in zip(
+                self.adjust_scales, self.adjust_labels, self._slider_layout(page.mode)):
+            scale.set_range(lo, hi)
+            scale.clear_marks()
+            scale.add_mark(default, Gtk.PositionType.BOTTOM, None)
+            scale.set_value(settings[key])
+            scale.update_property([Gtk.AccessibleProperty.LABEL], [f"{left} – {right}"])
+            labels[0].set_label(left)
+            labels[1].set_label(right)
+        self._syncing = False
+
+    def _on_adjust_reset(self, *args):
+        for scale, (key, lo, hi, left, right, default) in zip(
+                self.adjust_scales, self._slider_layout(self.current_page.mode)):
+            scale.set_value(default)
+
+    def _on_adjust_changed(self, scale, row):
+        page = self.current_page
+        if getattr(self, "_syncing", False) or page is None:
+            return
+        key = self._slider_layout(page.mode)[row][0]
+        settings = page.settings()
+        settings[key] = round(scale.get_value(), 2)
+        page.generation += 1
+        # The last settings are used for new pages.
+        self.config["bw" if page.mode == "bw" else "tone"] = dict(settings)
+        save_config(self.config)
+        # Quick preview right away, full quality once the slider rests.
+        self._adjust_pending = page
+        self._schedule("_adjust_preview_id", 60, lambda: self._adjust_preview(page))
+        self._schedule("_adjust_final_id", 600, lambda: self._adjust_final(page))
+
+    def _schedule(self, attr, delay, func):
+        old = getattr(self, attr, 0)
+        if old:
+            GLib.source_remove(old)
+
+        def run():
+            setattr(self, attr, 0)
+            func()
+            return GLib.SOURCE_REMOVE
+
+        setattr(self, attr, GLib.timeout_add(delay, run))
+
+    def _adjust_preview(self, page):
+        generation, mode, settings = page.generation, page.mode, dict(page.settings())
+
+        def work():
+            src = page.preview_source()
+            if mode == "bw":
+                img = process.binarize(process.bw_source(src), settings["darkness"], settings["cleanup"],
+                                       upscale=False)
+            else:
+                img, _resolved = process.enhance(src, mode, tone=settings)
+            GLib.idle_add(show, img)
+
+        def show(img):
+            if page is self.current_page and page.generation == generation and page.image is not None:
+                h, w = page.image.shape[:2]  # keep the full page's geometry for zooming
+                self.page_picture.set_page(texture_from_array(img), (w, h), None, keep_zoom=True)
+            return GLib.SOURCE_REMOVE
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _adjust_final(self, page):
+        generation = page.generation
+        page.busy = True
+        self._update_controls()
+
+        def work():
+            try:
+                result = page.build(mode=page.mode)
+            except Exception as e:
+                result = e
+            GLib.idle_add(done, result)
+
+        def done(result):
+            if page.generation != generation:
+                return GLib.SOURCE_REMOVE  # a newer change is on its way
+            page.busy = False
+            self._adjust_pending = None
+            if isinstance(result, Exception):
+                self.toast(_("Couldn't update the page: {}").format(result))
+            elif page in self.pages:
+                page.set_result(*result)
+                self._refresh_pages()
+                if page is self.current_page:
+                    self._show_current_page()
+            self._update_controls()
+            return GLib.SOURCE_REMOVE
+
+        threading.Thread(target=work, daemon=True).start()
 
     def _render_pages(self, pages, mode, corners=KEEP):
         """Re-filter (and re-crop, with `corners`) pages in the background."""

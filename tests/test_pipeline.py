@@ -128,5 +128,27 @@ def test_segmentation_model():
         assert np.abs(detect.order_corners(q) - detect.order_corners(true)).max() < limit
 
 
+def test_bw_settings():
+    """Darker gives more black; cleanup removes isolated specks but keeps lines."""
+    img, true = synthetic_photo()
+    src = process.bw_source(process.prepare_page(img, true))
+    light = process.binarize(src, darkness=-1)
+    dark = process.binarize(src, darkness=1)
+    assert (dark == 0).mean() > (light == 0).mean()
+    # A thin line and some specks on white paper.
+    paper = np.full((800, 600), 240, np.uint8)
+    cv2.line(paper, (50, 400), (550, 400), 40, 1)
+    rng = np.random.default_rng(3)
+    for x, y in rng.integers(60, 540, (40, 2)):
+        if abs(y - 400) > 20:
+            paper[y, x] = 60
+    kept = process.binarize(paper, cleanup=0.0)
+    cleaned = process.binarize(paper, cleanup=1.0)
+    row = 800  # the line is at y=400, the image is upscaled 2x
+    assert (kept == 0).sum() > (cleaned == 0).sum()
+    line = cleaned[row - 6:row + 6, 200:1000]
+    assert (line == 0).any(axis=0).mean() > 0.95  # the line stays unbroken
+
+
 if __name__ == "__main__":
-    test_detect_and_process(); test_gray_document(); test_filters_and_bilevel_pdf(); test_orientation_tags(); test_ocr_text_layer(); test_quad_from_contour(); test_segmentation_model(); print("ok")
+    test_detect_and_process(); test_gray_document(); test_filters_and_bilevel_pdf(); test_orientation_tags(); test_ocr_text_layer(); test_quad_from_contour(); test_segmentation_model(); test_bw_settings(); print("ok")
