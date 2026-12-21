@@ -63,6 +63,8 @@ modules:
   # ---- Text recognition (OCR) ---------------------------------------------
   - name: leptonica
     buildsystem: cmake-ninja
+    # Leptonica and Tesseract refuse to configure inside their source folder.
+    builddir: true
     config-opts:
       - -DCMAKE_BUILD_TYPE=Release
       - -DBUILD_SHARED_LIBS=ON
@@ -76,6 +78,7 @@ modules:
 
   - name: tesseract
     buildsystem: cmake-ninja
+    builddir: true
     config-opts:
       - -DCMAKE_BUILD_TYPE=Release
       - -DBUILD_SHARED_LIBS=ON
