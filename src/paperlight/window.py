@@ -12,7 +12,8 @@ import numpy as np
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
+gi.require_version("Graphene", "1.0")
+from gi.repository import Adw, Gdk, Gio, GLib, Graphene, Gtk  # noqa: E402
 
 from . import ocr, pdf, process  # noqa: E402
 from .camera import Camera  # noqa: E402
@@ -20,6 +21,7 @@ from .cropeditor import CornerEditor, is_convex  # noqa: E402
 
 MAX_ORIGINAL_SIDE = 4000  # originals kept for corner adjustment
 KEEP = object()  # "leave the corners as they are"
+GHOST_W, GHOST_H = 96, 128  # size of the page that follows the finger while reordering
 
 
 def _encode(rgb, quality):
@@ -266,8 +268,19 @@ class PaperlightWindow(Adw.ApplicationWindow):
                                 valign=Gtk.Align.START)
         scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, vexpand=True)
         scroller.set_child(self.flow)
+        self.doc_scroller = scroller
+        # A layer above the list for the page being dragged.
+        overlay = Gtk.Overlay(child=scroller)
+        self.drag_layer = Gtk.Fixed(can_target=False)
+        overlay.add_overlay(self.drag_layer)
+        self.drag_ghost = Gtk.Picture(content_fit=Gtk.ContentFit.CONTAIN, can_shrink=True,
+                                      width_request=GHOST_W, height_request=GHOST_H, visible=False)
+        self.drag_ghost.add_css_class("drag-ghost")
+        self.drag_layer.put(self.drag_ghost, 0, 0)
+        self._cards = []
+        self._reorder = None
         self.doc_stack = Gtk.Stack()
-        self.doc_stack.add_named(scroller, "pages")
+        self.doc_stack.add_named(overlay, "pages")
         empty = Adw.StatusPage(icon_name="scanner-symbolic", title=_("No Pages"),
                                description=_("Captured pages will show up here"))
         self.doc_stack.add_named(empty, "empty")
@@ -598,7 +611,7 @@ class PaperlightWindow(Adw.ApplicationWindow):
         enabled, langs = self._ocr_settings()
         switch = Adw.SwitchRow(title=_("Recognize Text"), active=enabled, sensitive=bool(available))
         if not available:
-            switch.set_subtitle(_("Tesseract isn't installed"))
+            switch.set_subtitle(_(ocr.problem or "Text recognition isn't available"))
         group.add(switch)
 
         lang_group = Adw.PreferencesGroup(title=_("Languages"),
@@ -653,6 +666,7 @@ class PaperlightWindow(Adw.ApplicationWindow):
             self.nav.push(self.doc_page)
 
     def _refresh_pages(self):
+        self._cards = []
         self.flow.remove_all()
         for i, page in enumerate(self.pages):
             self.flow.append(self._page_widget(i, page))
@@ -693,32 +707,123 @@ class PaperlightWindow(Adw.ApplicationWindow):
         self._add_reorder_dnd(box, page)
         return box
 
+    # ---- reordering by dragging ------------------------------------------------
+    #
+    # Touch: long-press a page until it lifts, then drag it. Without the long
+    # press, a swipe scrolls the list and a tap opens the page as usual.
+    # Mouse: just drag (a click still opens the page).
+
     def _add_reorder_dnd(self, card, page):
-        """Drag a page card onto another to move it there (mouse only: on a
-        touchscreen a drag must scroll the list; use the page's Move menu)."""
-        source = Gtk.DragSource(actions=Gdk.DragAction.MOVE)
+        self._cards.append((card, page))
+        drag = Gtk.GestureDrag(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        hold = Gtk.GestureLongPress(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        hold.group(drag)  # one touch feeds both; claiming one claims both
+        state = {"start": (0.0, 0.0), "touch": False}
 
-        def prepare(src, x, y):
-            device = src.get_current_event_device()
-            if device is not None and device.get_source() == Gdk.InputSource.TOUCHSCREEN:
-                return None
-            src.set_icon(page.thumb, 40, 40)
-            return Gdk.ContentProvider.new_for_value(self.pages.index(page))
+        def begin(gesture, x, y):
+            state["start"] = (x, y)
+            device = gesture.get_device()
+            state["touch"] = device is not None and device.get_source() == Gdk.InputSource.TOUCHSCREEN
 
-        source.connect("prepare", prepare)
-        card.add_controller(source)
-        target = Gtk.DropTarget.new(int, Gdk.DragAction.MOVE)
+        def held(gesture, x, y):
+            if self._reorder is None:
+                drag.set_state(Gtk.EventSequenceState.CLAIMED)  # stop scrolling, no tap
+                self._reorder_begin(card, page, x, y)
 
-        def drop(tgt, value, x, y):
-            if not (0 <= value < len(self.pages)) or page not in self.pages or self.pages[value] is page:
-                return False
-            moved = self.pages.pop(value)
-            self.pages.insert(self.pages.index(page) + (1 if value <= self.pages.index(page) else 0), moved)
-            self._refresh_pages()
-            return True
+        def update(gesture, dx, dy):
+            x, y = state["start"][0] + dx, state["start"][1] + dy
+            if self._reorder is None:
+                if state["touch"] or (dx * dx + dy * dy) < 12 * 12:
+                    return  # touch needs the long press; mouse a real movement
+                drag.set_state(Gtk.EventSequenceState.CLAIMED)
+                self._reorder_begin(card, page, x, y)
+            if self._reorder is not None and self._reorder["page"] is page:
+                self._reorder_move(card, x, y)
 
-        target.connect("drop", drop)
-        card.add_controller(target)
+        def end(gesture, dx, dy):
+            if self._reorder is not None and self._reorder["page"] is page:
+                self._reorder_finish(commit=True)
+
+        def cancel(gesture, sequence):
+            if self._reorder is not None and self._reorder["page"] is page:
+                self._reorder_finish(commit=False)
+
+        drag.connect("drag-begin", begin)
+        drag.connect("drag-update", update)
+        drag.connect("drag-end", end)
+        drag.connect("cancel", cancel)
+        hold.connect("pressed", held)
+        card.add_controller(drag)
+        card.add_controller(hold)
+
+    @staticmethod
+    def _point(widget, target, x, y):
+        ok, pt = widget.compute_point(target, Graphene.Point().init(x, y))
+        return (pt.x, pt.y) if ok else None
+
+    def _reorder_begin(self, card, page, x, y):
+        self._reorder = {"page": page, "insert": None, "marked": None}
+        card.add_css_class("lifted")
+        self.drag_ghost.set_paintable(page.thumb)
+        self.drag_ghost.set_visible(True)
+        self._reorder_move(card, x, y)
+
+    def _reorder_move(self, card, x, y):
+        info = self._reorder
+        pos = self._point(card, self.drag_layer, x, y)
+        if pos is not None:
+            self.drag_layer.move(self.drag_ghost, pos[0] - GHOST_W / 2, pos[1] - GHOST_H / 2)
+        # Scroll when the finger is near the top or bottom edge.
+        sp = self._point(card, self.doc_scroller, x, y)
+        if sp is not None:
+            adj = self.doc_scroller.get_vadjustment()
+            h = self.doc_scroller.get_height()
+            if sp[1] < 48:
+                adj.set_value(adj.get_value() - 14)
+            elif sp[1] > h - 48:
+                adj.set_value(adj.get_value() + 14)
+        # Find the drop position: before or after the card under the finger.
+        fp = self._point(card, self.flow, x, y)
+        if fp is None:
+            return
+        insert, mark, side = None, None, None
+        for widget, page in self._cards:
+            ok, rect = widget.compute_bounds(self.flow)
+            if not ok:
+                continue
+            r = rect.get_x() + rect.get_width()
+            b = rect.get_y() + rect.get_height()
+            if rect.get_x() <= fp[0] <= r and rect.get_y() <= fp[1] <= b:
+                before = fp[0] < rect.get_x() + rect.get_width() / 2
+                insert = self.pages.index(page) + (0 if before else 1)
+                mark, side = widget, ("drop-before" if before else "drop-after")
+                break
+        if insert is None and self._cards:
+            # Below the last row: move to the end.
+            last_widget = self._cards[-1][0]
+            ok, rect = last_widget.compute_bounds(self.flow)
+            if ok and fp[1] > rect.get_y() + rect.get_height():
+                insert, mark, side = len(self.pages), last_widget, "drop-after"
+        if info["marked"] is not None:
+            info["marked"].remove_css_class("drop-before")
+            info["marked"].remove_css_class("drop-after")
+        info["insert"], info["marked"] = insert, mark
+        if mark is not None:
+            mark.add_css_class(side)
+
+    def _reorder_finish(self, commit):
+        info, self._reorder = self._reorder, None
+        self.drag_ghost.set_visible(False)
+        for widget, _page in self._cards:
+            for cls in ("lifted", "drop-before", "drop-after"):
+                widget.remove_css_class(cls)
+        if commit and info["insert"] is not None and info["page"] in self.pages:
+            i = self.pages.index(info["page"])
+            j = info["insert"] - (1 if info["insert"] > i else 0)
+            if i != j:
+                self.pages.insert(j, self.pages.pop(i))
+        # Rebuild after the gesture has finished with its widget.
+        GLib.idle_add(lambda: self._refresh_pages() or GLib.SOURCE_REMOVE)
 
     def _move_page(self, page, where):
         if page not in self.pages:
