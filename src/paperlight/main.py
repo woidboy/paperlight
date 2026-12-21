@@ -45,6 +45,10 @@ class PaperlightApplication(Adw.Application):
             issue_url="https://github.com/woidboy/paperlight/issues",
             license_type=Gtk.License.GPL_3_0,
         )
+        about.add_acknowledgement_section(_("Document detection model"), [
+            "FairScan segmentation model by Pierre-Yves Nicolas https://github.com/pynicolas/fairscan-segmentation-model",
+        ])
+        about.add_acknowledgement_section(_("Inspired by"), ["FairScan https://github.com/pynicolas/FairScan"])
         about.present(self.props.active_window)
 
     def create_action(self, name, callback, shortcuts=None):

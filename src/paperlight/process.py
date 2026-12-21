@@ -4,7 +4,7 @@
 import cv2
 import numpy as np
 
-from .detect import DocumentDetector, order_corners
+from .detect import default_detector, order_corners
 
 MAX_PAGE_SIDE = 3508  # A4 at 300 dpi
 
@@ -143,7 +143,7 @@ def enhance(rgb, mode="auto"):
 
 def find_corners(rgb, detector=None):
     """Page corners (0..1 coordinates) in a full-resolution photo, or None."""
-    return (detector or DocumentDetector(work_size=640)).detect(rgb)
+    return (detector or default_detector()).detect(rgb, thorough=True)
 
 
 def straighten(rgb, corners_norm):

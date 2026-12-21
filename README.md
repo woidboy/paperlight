@@ -18,7 +18,10 @@ Set `PAPERLIGHT_CAMERA_BACKEND=portal` or `libcamera` to override the choice.
 
 ## Features
 
-- Live preview with the detected page outlined
+- Live preview with the detected page outlined. Pages are found with
+  FairScan's trained segmentation model (run with OpenCV), which copes with
+  low contrast, shadows and busy backgrounds; classic edge detection is the
+  fallback if the model is missing
 - Perspective correction, with the page's true proportions recovered from the
   camera geometry
 - Filters per page: **Auto** (colour or grey, decided per page), **Color**,
@@ -115,8 +118,10 @@ Image pipeline tests: `python3 -m pytest tests`
 | --- | --- |
 | `src/paperlight/camera.py` | Camera capture (portal/PipeWire or libcamerasrc), live detection |
 | `src/paperlight/portal.py` | Camera portal client |
+| `data/models/` | FairScan's detection model as ONNX, with its origin and how to regenerate it |
+| `tools/convert_fairscan_model.py` | Converts the model from PyTorch to ONNX |
 | `src/paperlight/cropeditor.py` | Corner adjustment widget |
-| `src/paperlight/detect.py` | Page corner detection (OpenCV) |
+| `src/paperlight/detect.py` | Page detection: FairScan's model plus corner fitting, edge-detection fallback |
 | `src/paperlight/process.py` | Perspective correction, aspect ratio recovery, enhancement |
 | `src/paperlight/ocr.py` | Text recognition with Tesseract |
 | `src/paperlight/pdf.py` | Multi-page PDF writer (cairo images + OCR text layer via pypdf) |
@@ -130,13 +135,19 @@ The Flatpak bundles Tesseract's "fast" models. To add one, append its
 to the `tessdata` module in the manifest (URL pinned to a commit, plus its
 sha256). Language names for Preferences are in `src/paperlight/ocr.py`.
 
-## Differences from FairScan
+## Document detection
 
-- FairScan finds pages with its own trained segmentation model. Paperlight
-  currently uses classical OpenCV edge and contour detection behind the same
-  interface (`DocumentDetector.detect()`), so the model can be added later.
-  FairScan's model is published in its `fairscan-segmentation-model` repository.
+Paperlight uses FairScan's document segmentation model by Pierre-Yves Nicolas
+(GPL-3.0, [fairscan-segmentation-model](https://github.com/pynicolas/fairscan-segmentation-model)),
+converted to ONNX and run with OpenCV, so no extra machine-learning runtime is
+needed. The corners are fitted to the detected area the way FairScan does it:
+the four dominant sides of its outline are intersected. See `data/models/README.md`.
+
+On the 117 validation photos with reference corners from FairScan's dataset,
+all four corners land within 5% of the photo size on 86% of photos, against
+13% with the previous edge detection.
 
 ## License
 
-GPL-3.0-or-later, the same as FairScan. No FairScan code is included.
+GPL-3.0-or-later, the same as FairScan. The document detection model and the
+corner-fitting approach come from FairScan (GPL-3.0); see above.

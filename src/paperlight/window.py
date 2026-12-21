@@ -420,7 +420,11 @@ class PaperlightWindow(Adw.ApplicationWindow):
 
         def work():
             try:
-                corners = quad if quad is not None else process.find_corners(rgb, detector)
+                # A thorough detection on the full photo; the live outline is
+                # the fallback (it may lag behind a moving camera).
+                corners = process.find_corners(rgb, detector)
+                if corners is None:
+                    corners = quad
                 page = Page(rgb, corners, mode)
                 result = page.build()
                 err = None
