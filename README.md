@@ -151,6 +151,16 @@ On the 117 validation photos with reference corners from FairScan's dataset,
 all four corners land within 5% of the photo size on 86% of photos, against
 13% with the previous edge detection.
 
+## Credits
+
+Paperlight was developed with the help of
+[Claude](https://claude.ai), an AI assistant by [Anthropic](https://www.anthropic.com):
+from the first version and the Flatpak packaging to the document detection,
+text recognition and image filters.
+
+Document detection uses FairScan's segmentation model by Pierre-Yves Nicolas,
+and the app is inspired by [FairScan](https://github.com/pynicolas/FairScan).
+
 ## License
 
 GPL-3.0-or-later, the same as FairScan. The document detection model and the
