@@ -62,8 +62,9 @@ flatpak build-bundle --arch=aarch64 --runtime-repo=https://dl.flathub.org/repo/f
   repo paperlight-aarch64.flatpak io.github.woidboy.Paperlight
 ```
 
-The GitHub Actions workflow in `.github/workflows/flatpak.yml` builds both
-architectures on native runners and uploads the bundles as artifacts.
+The GitHub Actions workflow in `.github/workflows/flatpak.yml` builds the
+aarch64 bundle for phones on every pushed branch, on GitHub's native Arm
+runner, and uploads it as an artifact.
 
 ### What the phone needs
 

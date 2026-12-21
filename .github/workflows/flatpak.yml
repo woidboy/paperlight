@@ -1,34 +1,27 @@
 name: Flatpak
 
 on:
+  # Every pushed branch gets a phone bundle (download it from the run's
+  # Artifacts).
   push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
 
 jobs:
   flatpak:
-    name: Flatpak (${{ matrix.variant.arch }})
+    # Phones only: aarch64, built natively on GitHub's Arm runner.
+    name: Flatpak (aarch64)
     container:
       image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-51
       options: --privileged
-    strategy:
-      fail-fast: false
-      matrix:
-        variant:
-          - arch: x86_64
-            runner: ubuntu-24.04
-          - arch: aarch64
-            runner: ubuntu-24.04-arm
-    runs-on: ${{ matrix.variant.runner }}
+    runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
       - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:
-          bundle: paperlight-${{ matrix.variant.arch }}.flatpak
+          bundle: paperlight-aarch64.flatpak
           manifest-path: build-aux/flatpak/io.github.woidboy.Paperlight.yml
           cache-key: flatpak-builder-${{ github.sha }}
-          arch: ${{ matrix.variant.arch }}
+          arch: aarch64
 
   tests:
     name: Image pipeline tests
