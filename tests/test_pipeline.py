@@ -75,7 +75,7 @@ def test_filters_and_bilevel_pdf():
 
 
 def test_orientation_tags():
-    from paperlight.camera import orient, parse_orientation
+    from paperlight.orientation import orient, parse_orientation
     assert parse_orientation("rotate-90") == (90, False)
     assert parse_orientation("rotate-0") == (0, False)
     assert parse_orientation("flip-rotate-270") == (270, True)

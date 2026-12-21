@@ -20,6 +20,7 @@ install_data(
   'paperlight/detect.py',
   'paperlight/main.py',
   'paperlight/ocr.py',
+  'paperlight/orientation.py',
   'paperlight/pdf.py',
   'paperlight/portal.py',
   'paperlight/process.py',
